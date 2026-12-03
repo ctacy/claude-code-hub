@@ -5,6 +5,10 @@ import { RefreshCw, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  type FailedProviderSummary,
+  formatFailedProviderLines,
+} from "@/lib/internal-llm/provider-failure";
 
 type BatchJobState = {
   jobId: string;
@@ -20,6 +24,7 @@ type BatchJobState = {
     ok: number;
     failed: number;
     failedUsers?: Array<{ userName: string; reason: string }>;
+    failedProviders?: FailedProviderSummary[];
   };
   error?: string;
 };
@@ -146,6 +151,11 @@ export function BatchActionsBar({
     if (r.failedUsers && r.failedUsers.length > 0) {
       msg += "\n失败用户：";
       for (const u of r.failedUsers) msg += `\n  - ${u.userName}: ${u.reason}`;
+    }
+    const providerLines = formatFailedProviderLines(r.failedProviders);
+    if (providerLines.length > 0) {
+      msg += "\n问题 provider：";
+      for (const line of providerLines) msg += `\n  - ${line}`;
     }
     return msg;
   })();

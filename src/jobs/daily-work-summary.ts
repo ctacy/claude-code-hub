@@ -8,9 +8,17 @@
 import { and, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/drizzle/db";
 import { requestIoLog } from "@/drizzle/io-log-schema";
-import type { InternalLlmError } from "@/lib/internal-llm/call";
-import { callInternalLlmForSummary } from "@/lib/internal-llm/call";
-import { pickInternalLlmProvider } from "@/lib/internal-llm/pick-provider";
+import { resolveSummaryMaxOutputTokens } from "@/lib/internal-llm/call";
+import {
+  aggregateFailedProviders,
+  describeUserFailure,
+  type FailedProviderSummary,
+  type ProviderAttemptFailure,
+} from "@/lib/internal-llm/provider-failure";
+import {
+  generateSummaryWithFallback,
+  resolveSummaryTiers,
+} from "@/lib/internal-llm/summary-fallback";
 import { logger } from "@/lib/logger";
 import { resolveSystemTimezone } from "@/lib/utils/timezone";
 import { getDailySummaryGroups } from "@/repository/daily-summary-groups";
@@ -26,23 +34,6 @@ export const SUMMARY_CHAR_LIMITS = {
   month: 1500,
   year: 2000,
 } as const;
-
-function formatLlmError(error: InternalLlmError): string {
-  switch (error.reason) {
-    case "fetch_failed":
-      return `fetch_failed: ${error.detail ?? "unknown"}`;
-    case "non_200":
-      return `non_200 (${error.status}): ${error.preview ?? ""}`.slice(0, 150);
-    case "empty_content":
-      return `empty_content: ${error.preview ?? ""}`.slice(0, 150);
-    case "parse_failed":
-      return `parse_failed: ${error.detail ?? ""} | ${error.preview ?? ""}`.slice(0, 150);
-    case "invalid_structure":
-      return `invalid_structure: ${error.preview ?? ""}`.slice(0, 150);
-    default:
-      return `unknown: ${JSON.stringify(error)}`.slice(0, 150);
-  }
-}
 
 // AI Accept 2026-07-14 main v2
 // 日/周/月/年四种粒度共用同一份提示词模板（daily-work-summary.ts 与 period-work-summary.ts
@@ -91,6 +82,8 @@ export interface RunResult {
   failed: number;
   failureReason?: string;
   failedUsers?: Array<{ userName: string; reason: string }>;
+  /** 本次运行中出过失败的 provider（跨用户聚合；即使用户最终成功也会计入） */
+  failedProviders?: FailedProviderSummary[];
 }
 
 /** 系统时区下"昨天"的日历日期字符串（YYYY-MM-DD）。用 Intl 取"今天"再退一天，避免 DST 误差。 */
@@ -172,24 +165,10 @@ export async function runDailyWorkSummary(options?: {
   const settings = await getSystemSettings().catch(() => null);
   const promptTemplate = settings?.dailySummaryPrompt ?? null;
 
-  // 加载分组配置；若无分组，则回退到内置双层瀑布
+  // 加载分组配置；若无启用的分组，则回退到内置 Claude -> Codex 两层
   const configuredGroups = await getDailySummaryGroups().catch(() => []);
-  const activeGroups = configuredGroups.filter((g) => g.enabled);
-
-  // 兜底：无分组配置时使用内置 Claude → Codex 两层
-  const FALLBACK_TIERS = [
-    { name: "Claude", groupTag: null as string | null, model: null as string | null },
-    { name: "Codex", groupTag: null as string | null, model: null as string | null },
-  ];
-  const FALLBACK_PROVIDER_TYPES: Record<string, string[]> = {
-    Claude: ["claude", "claude-auth"],
-    Codex: ["openai-compatible", "codex"],
-  };
-
-  const tiers =
-    activeGroups.length > 0
-      ? activeGroups.map((g) => ({ name: g.name, groupTag: g.groupTag, model: g.model }))
-      : FALLBACK_TIERS;
+  const tiers = resolveSummaryTiers(configuredGroups);
+  const maxOutputTokens = resolveSummaryMaxOutputTokens(SUMMARY_CHAR_LIMITS.daily);
 
   const filterNames = options?.userNamesFilter?.length ? options.userNamesFilter : null;
 
@@ -228,62 +207,48 @@ export async function runDailyWorkSummary(options?: {
 
   const perUserResults = await Promise.all(
     userEntries.map(
-      async ([userName, userLogs]): Promise<{ ok: boolean; userName: string; reason?: string }> => {
+      async ([userName, userLogs]): Promise<{
+        ok: boolean;
+        userName: string;
+        reason?: string;
+        failures: ProviderAttemptFailure[];
+      }> => {
         try {
           const requestCount = userLogs.length;
           const prompt = buildPrompt(userName, dateStr, requestCount, userLogs, promptTemplate);
-          let lastError: string | undefined;
 
-          for (const tier of tiers) {
-            const excludedIds: number[] = [];
-            // 分组有 groupTag 时按 groupTag 筛选；否则使用内置类型列表（仅兜底路径）
-            const fallbackTypes =
-              tier.groupTag == null ? FALLBACK_PROVIDER_TYPES[tier.name] : undefined;
+          const outcome = await generateSummaryWithFallback({
+            tiers,
+            prompt,
+            maxOutputTokens,
+            logContext: { job: "daily", userName, dateStr },
+          });
 
-            for (;;) {
-              const provider = await pickInternalLlmProvider(
-                excludedIds,
-                fallbackTypes,
-                tier.groupTag
-              );
-              if (!provider) break;
-
-              const result = await callInternalLlmForSummary(provider, prompt, tier.model);
-              if (result.ok) {
-                await upsertDailyWorkSummary({
-                  userName,
-                  date: dateStr,
-                  requestCount,
-                  summary: result.result.data,
-                  providerId: provider.id,
-                  model: result.result.model,
-                  inputTokens: result.result.inputTokens,
-                  outputTokens: result.result.outputTokens,
-                });
-                logger.info("[DailyWorkSummary] User done", {
-                  userName,
-                  dateStr,
-                  requestCount,
-                  tier: tier.name,
-                  providerType: provider.providerType,
-                });
-                return { ok: true as const, userName };
-              }
-
-              lastError = formatLlmError(result.error);
-              excludedIds.push(provider.id);
-              logger.warn("[DailyWorkSummary] Provider failed, trying next", {
-                userName,
-                dateStr,
-                providerId: provider.id,
-                tier: tier.name,
-                reason: lastError,
-              });
-            }
+          if (outcome.ok) {
+            await upsertDailyWorkSummary({
+              userName,
+              date: dateStr,
+              requestCount,
+              summary: outcome.result.data,
+              providerId: outcome.provider.id,
+              model: outcome.result.model,
+              inputTokens: outcome.result.inputTokens,
+              outputTokens: outcome.result.outputTokens,
+            });
+            logger.info("[DailyWorkSummary] User done", {
+              userName,
+              dateStr,
+              requestCount,
+              tier: outcome.tierName,
+              providerId: outcome.provider.id,
+              providerType: outcome.provider.providerType,
+            });
+            return { ok: true, userName, failures: outcome.failures };
           }
 
-          logger.error("[DailyWorkSummary] All providers exhausted", { userName, dateStr });
-          return { ok: false as const, userName, reason: lastError ?? "all providers exhausted" };
+          const reason = describeUserFailure(outcome.failures);
+          logger.error("[DailyWorkSummary] All providers exhausted", { userName, dateStr, reason });
+          return { ok: false, userName, reason, failures: outcome.failures };
         } catch (error) {
           const reason = `unexpected: ${error instanceof Error ? error.message : String(error)}`;
           logger.error("[DailyWorkSummary] Unexpected error for user", {
@@ -291,7 +256,7 @@ export async function runDailyWorkSummary(options?: {
             dateStr,
             error: reason,
           });
-          return { ok: false, userName, reason };
+          return { ok: false, userName, reason, failures: [] };
         }
       }
     )
@@ -301,6 +266,7 @@ export async function runDailyWorkSummary(options?: {
   const failedUsers = perUserResults
     .filter((r) => !r.ok)
     .map((r) => ({ userName: r.userName, reason: r.reason ?? "unknown" }));
+  const failedProviders = aggregateFailedProviders(perUserResults.map((r) => r.failures));
 
   const result: RunResult = {
     dateStr,
@@ -308,6 +274,7 @@ export async function runDailyWorkSummary(options?: {
     ok: okCount,
     failed: failedUsers.length,
     failedUsers: failedUsers.length > 0 ? failedUsers : undefined,
+    failedProviders: failedProviders.length > 0 ? failedProviders : undefined,
   };
   logger.info("[DailyWorkSummary] Done", result);
   return result;

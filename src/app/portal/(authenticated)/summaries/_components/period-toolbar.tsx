@@ -21,6 +21,10 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  type FailedProviderSummary,
+  formatFailedProviderLines,
+} from "@/lib/internal-llm/provider-failure";
 
 type PeriodType = "day" | "week" | "month" | "year";
 
@@ -38,6 +42,7 @@ type JobState = {
     failed: number;
     failureReason?: string;
     failedUsers?: Array<{ userName: string; reason: string }>;
+    failedProviders?: FailedProviderSummary[];
   };
   error?: string;
 };
@@ -249,6 +254,11 @@ export function PeriodToolbar() {
     if (r.failedUsers && r.failedUsers.length > 0) {
       msg += "\n失败用户：";
       for (const u of r.failedUsers) msg += `\n  - ${u.userName}: ${u.reason}`;
+    }
+    const providerLines = formatFailedProviderLines(r.failedProviders);
+    if (providerLines.length > 0) {
+      msg += "\n问题 provider：";
+      for (const line of providerLines) msg += `\n  - ${line}`;
     }
     return msg;
   })();
