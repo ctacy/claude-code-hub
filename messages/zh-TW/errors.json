@@ -100,5 +100,9 @@
   "EXPIRES_AT_TOO_FAR": "過期時間不能超過10年",
   "CANNOT_DISABLE_SELF": "不能禁用自己的帳戶",
   "NO_DEFAULT_GROUP_PERMISSION": "無權使用 default 分組，您當前沒有 default 分組的 Key",
-  "NO_GROUP_PERMISSION": "無權使用以下分組: {groups}"
+  "NO_GROUP_PERMISSION": "無權使用以下分組: {groups}",
+
+  "SENSITIVE_WORD_REGEX_INVALID": "正規表示式語法無效",
+  "SENSITIVE_WORD_REGEX_UNSUPPORTED": "正規表示式無法安全執行：反向參照、前瞻斷言不能與 *、+、? 或區間重複等範圍量詞同時使用，且重複次數不能超過 100",
+  "SENSITIVE_WORD_REGEX_ENGINE_UNAVAILABLE": "目前執行環境不支援線性時間正規表示式引擎，暫時無法使用含範圍量詞的正規表示式"
 }

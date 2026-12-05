@@ -100,5 +100,9 @@
   "KEY_LIMIT_TOTAL_EXCEEDS_USER_LIMIT": "Key的总消费上限（{keyLimit}）不能超过用户限额（{userLimit}）",
   "KEY_LIMIT_CONCURRENT_EXCEEDS_USER_LIMIT": "Key的并发Session上限（{keyLimit}）不能超过用户限额（{userLimit}）",
   "NO_DEFAULT_GROUP_PERMISSION": "无权使用 default 分组，您当前没有 default 分组的 Key",
-  "NO_GROUP_PERMISSION": "无权使用以下分组: {groups}"
+  "NO_GROUP_PERMISSION": "无权使用以下分组: {groups}",
+
+  "SENSITIVE_WORD_REGEX_INVALID": "正则表达式语法无效",
+  "SENSITIVE_WORD_REGEX_UNSUPPORTED": "正则表达式无法安全执行：反向引用、前瞻断言不能与 *、+、? 或区间重复等范围量词同时使用，且重复次数不能超过 100",
+  "SENSITIVE_WORD_REGEX_ENGINE_UNAVAILABLE": "当前运行环境不支持线性时间正则引擎，暂时无法使用含范围量词的正则"
 }

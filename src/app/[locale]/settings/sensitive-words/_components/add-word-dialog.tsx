@@ -28,6 +28,7 @@ import { createSensitiveWordAction } from "@/lib/api-client/v1/actions/sensitive
 
 export function AddWordDialog() {
   const t = useTranslations("settings");
+  const tErrors = useTranslations("errors");
   const [open, setOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [word, setWord] = useState("");
@@ -59,7 +60,11 @@ export function AddWordDialog() {
         setMatchType("contains");
         setDescription("");
       } else {
-        toast.error(result.error);
+        toast.error(
+          result.errorCode && tErrors.has(result.errorCode)
+            ? tErrors(result.errorCode, result.errorParams)
+            : result.error
+        );
       }
     } catch {
       toast.error(t("sensitiveWords.addFailed"));
