@@ -92,6 +92,9 @@ function looksLikeCode(value: string, quoted: boolean): boolean {
   if (/\|\||&&|=>|==|!=|\?\.|\?\?/.test(value)) return true;
   if (quoted) return false;
   if (/^[A-Za-z_$][\w$]*\[/.test(value)) return true;
+  // TypeScript generics in signatures: `token: Extract<Token, ...>`, `secret: Promise<string>`.
+  // PascalCase type name + '<' and no digits; real passwords with '<' almost always have digits.
+  if (/^[A-Z][A-Za-z]{2,}(?:\.[A-Z][A-Za-z]*)*</.test(value) && !/\d/.test(value)) return true;
   // UPPER_SNAKE constants: parsed.password = URL_CREDENTIAL_REDACTION
   if (/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(value)) return true;
   const member = /^([A-Za-z_$][\w$]*)(?:\.[A-Za-z_$][\w$]*)+$/.exec(value);
