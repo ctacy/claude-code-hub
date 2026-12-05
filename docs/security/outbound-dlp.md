@@ -568,25 +568,28 @@ draft ──▶ shadow ──▶ enforce
 ## 13. 模块与改动清单
 
 ```
-src/lib/dlp/
-  engine.ts               单例；规则快照；热加载；rulesetVersion
-  types.ts
-  token.ts                HMAC 生成占位符；占位符匹配
-  keys.ts                 DLP_MASTER_KEY → HKDF 派生
+src/lib/dlp/                                     [x] = 已在增量 ① 实现（PR #3）
+  engine.ts               [x] 检测器装配、整请求脱敏、还原（增量 ②：规则快照、热加载、rulesetVersion）
+  types.ts                [x]
+  token.ts                [x] HMAC 生成占位符；碰撞加长；占位符还原
+  keys.ts                 [x] DLP_MASTER_KEY → HKDF 派生
+  resolve.ts              [x] 优先级、重叠判断（位图）、值传播
+  request-walker.ts       [x] Claude / OpenAI Chat / Responses / Gemini 字段遍历
+  detectors/
+    scan.ts               [x] 按行预筛、行索引
+    values.ts             [x] 取值排除规则（模板、代码特征、示例值、环回地址等）
+    credentials.ts        [x] 凭据格式、Bearer / Basic、PEM 私钥
+    db-connection.ts      [x] URI / JDBC / ADO.NET / libpq / CLI / SQL，非数据库 URL 中的 user:token@
+    key-value.ts          [x] env / YAML / JSON / k8s 键值（凭据键与数据库键共用）
+    dictionary.ts         [x] 字面量词典（无量词交替，线性）
+    pii-cn.ts             （P2）
+    custom-regex.ts       （P2）带护栏
   vault.ts                会话映射：Redis + AES-GCM（P2）
   segment-cache.ts        段级 LRU（P2）
-  resolve.ts              优先级、重叠判断（位图）、值传播
-  detectors/
-    secrets.ts
-    db-connection/        uri.ts ado.ts libpq.ts kv.ts k8s.ts cli.ts sql.ts lexicon.ts exclusions.ts
-    pii-cn.ts             （P2）
-    dictionary.ts         Aho-Corasick
-    custom-regex.ts       （P2）带护栏
   validators.ts           Luhn、身份证校验位、统一社会信用代码（P2）
-  walkers/                claude.ts openai-chat.ts responses.ts gemini.ts generic.ts
-  restorer/               text.ts sse-claude.ts sse-openai-chat.ts sse-responses.ts json.ts
+  restorer/               text.ts sse-claude.ts sse-openai-chat.ts sse-responses.ts json.ts（增量 ③）
   guardrails/             sample-runner.ts benchmark-worker.ts corpus/（P2）
-  audit.ts                写入 specialSettings；统计
+  audit.ts                写入 specialSettings；统计（增量 ②）
 src/app/v1/_lib/proxy/dlp-guard.ts              扫描 + block（+ P3 可信路由）
 src/app/v1/_lib/proxy/guard-pipeline.ts         CHAT_PIPELINE 插入 dlpScan
 src/app/v1/_lib/proxy/forwarder.ts              合并 serializeOutboundBody；applyOutboundDlp；发出前校验
@@ -607,6 +610,8 @@ tests/unit/dlp/、tests/integration/dlp/
 ## 14. 分期
 
 **P1：凭据 + 数据库连接信息，可逆脱敏上线**
+
+P1 分四个增量合入：① 检测引擎与请求体遍历器 → ② 出站咽喉 → ③ 响应还原 → ④ 管理面。增量 ① 已完成（PR #3），实现记录见附录 C。
 
 - L1 引擎：四种格式的字段遍历器加通用回退；优先级、重叠判断、值传播；预筛约束。
 - 内置规则包：凭据；数据库连接信息（§6.5.2 中标为 P1 的写法）。
@@ -800,11 +805,7 @@ REJECT  经典 ReDoS (a+)+$
 - 有界重复的复制因子上限为 16，嵌套时相乘：`a{0,16}` 可以，`a{0,17}`、`(?:a{0,5}){0,4}` 不行。
 - 耗时与“输入长度 × 模式规模”成正比：`x.{0,5000}y` 拆分后在 90 KB 输入上耗时 18.7 s，所以必须限制重复界值。
 - 对普通模式比回溯引擎慢约 100 倍：1 MB 文本上，字面量 0.1 ms 对 29.4 ms，三选一 0.4 ms 对 60.8 ms。所以不能所有正则一律走线性引擎。
-- 生产镜像为 Node 26（`Dockerfile` 的 runner 阶段），本机只验证了 Node 24 `[unverified]`。若引擎不可用：需要线性引擎的规则在保存时报 `engine_unavailable`，加载时被跳过；回溯安全类规则不受影响。单测 `isLinearRegexEngineAvailable()` 断言该能力存在，Node 版本升级后若能力消失，CI 会报错。
-
-### B.4 request-filters 与 error-rules 的正则仍只靠 `safe-regex` 把关
-
-`request-filters` 的 `text_replace` / `matcher` 正则（`src/lib/request-filter-engine.ts:205,243,391`），以及 `error-rules` 的正则（`src/lib/error-rule-detector.ts:276`、`src/actions/error-rules.ts:132,257`），同样在热路径上对外部输入执行，而 `safe-regex` 会放行 B.1 表中的二次方和指数级模式。建议后续复用 `compileSensitiveWordRegex` 的分流编译。本次修复未涉及这两处。
+- Node 26 已证实可用：CI 通过 `.node-version` 使用 Node 26.12.1，与生产镜像（`Dockerfile` runner 阶段）一致，单测 `runtime provides V8's linear regex engine` 在 PR #1 的 CI 中通过。若将来引擎不可用：需要线性引擎的规则在保存时报 `engine_unavailable`，加载时被跳过；回溯安全类规则不受影响。该单测会在 Node 版本升级、能力消失时让 CI 报错。
 
 ### B.2 注释与 pipeline 顺序不符
 
@@ -813,3 +814,59 @@ REJECT  经典 ReDoS (a+)+$
 ### B.3 CLAUDE.md 中迁移编号描述过时
 
 CLAUDE.md 称 journal“末尾为 `idx=10005`，下一次生成 `10006`”。实际 `drizzle/meta/_journal.json` 末尾已是 `10006`（`10006_rainy_silverclaw`）。
+
+### B.4 request-filters 与 error-rules 的正则仍只靠 `safe-regex` 把关
+
+`request-filters` 的 `text_replace` / `matcher` 正则（`src/lib/request-filter-engine.ts:205,243,391`），以及 `error-rules` 的正则（`src/lib/error-rule-detector.ts:276`、`src/actions/error-rules.ts:132,257`），同样在热路径上对外部输入执行，而 `safe-regex` 会放行 B.1 表中的二次方和指数级模式。建议后续复用 `compileSensitiveWordRegex` 的分流编译。本次修复未涉及这两处。
+
+### B.5 CI 的迁移校验在 `main` 上本就失败
+
+`pr-check` 的 `Code Quality Check` 会执行 `bun run validate:migrations`，报错：
+
+```
+Non-monotonic journal 'when': 10000_request_io_log(1781156586164) <= 0124_system_settings_memory_admission(1790674741240)
+```
+
+原因是 fork 迁移从 10000 起编号（见 CLAUDE.md 的迁移命名空间约定），在执行顺序上排在上游 0124 之后，但 `when` 时间戳更早，而校验脚本要求严格递增。在未改动任何迁移文件的分支上本地复现了同样的错误，因此它与具体 PR 无关。修复需要调整校验规则或 fork 迁移的 `when`，后者会影响已部署实例的迁移记录，需单独评估。
+
+---
+
+## 附录 C：P1 增量 ① 实现记录（PR #3）
+
+检测引擎与请求体遍历器的实现位于 `src/lib/dlp/`，测试位于 `tests/unit/lib/dlp/`。以下记录实现过程中相对原型与本文前述设计的变化。后续增量与 P2 的自定义正则须遵守这些规则。
+
+### C.1 泄露类缺陷：未加引号的值被截断
+
+原型的取值字符集把 `#`、`,`、`;` 都当作值的结束符，于是 `DB_PASSWORD=Xk9#mQ2$vL` 只替换了 `Xk9`，`#mQ2$vL` 原样发给上游。golden 样例里这个密码带了引号，所以原型阶段没有暴露。修正后的规则：
+
+- `#` 只有在前面有空白时才算注释（dotenv、YAML、shell 均如此），值中间的 `#` 属于值。
+- 密码和 token 类（`SECRET`）的未加引号值一直取到空白或引号为止，不在 `,` `;` 处截断，宁可多替换，也不漏半截。与邻近文本的重叠由优先级更高的结构化检测器裁决。主机、用户名、库名仍以 `,` `;` 为界，以适应 JS 对象字面量。
+- 只去掉末尾不配对的闭括号和末尾的 `:` `,` `;`，`${env.X}` 这类配对的写法保留。
+
+### C.2 线性化：检测器自身不能成为 ReDoS 入口
+
+原型移植时审出 4 处 O(n²) 隐患：
+
+| 位置 | 问题 | 修正 |
+|---|---|---|
+| URI 扫描 | 在一段很长、不含空白的文本里，每遇到一个 `://` 都会从头扫到结尾 | 匹配之后从匹配末尾继续往后找，不回头重扫；单个 URI 最长 2048 字符 |
+| ADO.NET 候选正则 | `[^…]*;[^…]*` 两段可重叠 | 按引号切分成段，再按 `;` 线性切分，不用正则 |
+| 锚点 `ENGINE.*(…)` | 一行里 `ENGINE` 反复出现时退化 | 拆成两次 `includes` 判断 |
+| 值传播 | 复杂度为“值数 × 全文长度” | 最多传播 256 个值；超出时 `stats.propagationTruncated` 置为 true |
+
+C.1 的修正本身又引入了同类问题：每次匹配都向后延伸最多 1 KiB，`pwd=x;pwd=x;…`（48 万字符）耗时 1236 ms。修正方法：记录已延伸覆盖的区间，后续落在区间内的匹配直接跳过；逐字符判断改用 charCode 比较。修正后为 27 ms。同理，PEM 检测改用只向前移动的 END 指针，避免“大量 BEGIN 而没有 END”时退化。`redos.test.ts` 用 15 组对抗输入固化了这些约束。
+
+### C.3 误报：代码不是配置
+
+仓库源码（1253 个文件、11.3 MB）作为语料时，初版命中 104 处，全部是误报。修正后为 0 处（`src/lib/dlp` 自身的规则表除外），并由 `false-positives.test.ts` 作为常驻门禁。主要规则：
+
+- **收窄键名：** 单独的 `pass`（注释里常见 “First pass:”）不再算密码键，带前缀的 `DB_PASS` 仍算；`credentials` 不再算凭据键（fetch 选项 `credentials: "include"`）。
+- **代码特征：** 以下情况不视为值：纯标点（`token === "x"` 会留下 `==`）、含 `||` `&&` `=>` `==` `?.` `??` 等运算符、下标访问（`ARGV[1]`）、全大写常量名、对代码对象的成员访问（`url.hostname`、`dbConfig.host`）、类型名（`string`、`any` 等）、值与键同名、`this.` / `self.` 开头的键。
+- **模板与示例值：** `${...}`（含成员访问）、`{env:X}`、以 `<...>` 开头的值、`your-*`、`*-here`、`example*`、`changeme`、`xxx` 等。
+- **token 类键的值：** 至少 8 个字符，且含数字或特殊符号。只由字母和 `-` `_` `.` 组成的值（`x-goog-api-key`、`trimmedNewApiAccessToken`）视为标识符。代价是只由字母组成的随机 token 会漏判；已知格式的凭据另由格式规则识别，不受影响。
+
+### C.4 其他
+
+- **HKDF salt 与项目名解耦：** salt 一旦部署就不能再改，改了所有占位符和会话映射都会失效，因此取与项目名无关的常量 `outbound-dlp-v1`。
+- **测试中的假凭据：** 一律在运行时拼接生成，源码中不出现形似真实凭据的字面量，以免触发 GitHub 推送保护和密钥扫描。
+- **度量：** 正常代码约 48 ms/MB；`src/lib/dlp` 覆盖率为语句 94.75%、行 96.78%、函数 96%、分支 88.75%。
