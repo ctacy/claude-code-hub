@@ -38,6 +38,8 @@ const EXEMPT_FILES = [
   "0011_charming_ben_parker.sql", // 历史迁移
   "0012_elite_iron_patriot.sql", // 历史迁移
   "0014_overconfident_mongu.sql", // 历史迁移（0013 已修复）
+  // fork 迁移原先被下方的 4 位编号过滤漏检；10006 已在生产执行，改 SQL 会改变其 hash，故豁免
+  "10006_rainy_silverclaw.sql",
 ];
 
 // 颜色输出
@@ -133,10 +135,13 @@ function validateMigrationFile(filePath) {
 }
 
 /**
- * 校验 Drizzle journal 的时间戳单调性
+ * 校验 Drizzle journal 的时间戳
  *
- * Drizzle PG migrator 仅通过 `created_at(folderMillis)` 与 DB 中最新一条迁移记录做比较来决定是否执行迁移：
- * - 若 journal 中 `when` 非严格递增，可能导致"后续迁移被永久跳过"（无感升级会漏执行）
+ * Drizzle PG migrator 仅通过 `created_at(folderMillis)` 与 DB 中最新一条迁移记录做比较来决定是否执行迁移。
+ * 本 fork 把上游迁移（idx < 10000）排在 fork 迁移（idx >= 10000）之前，两段的时间戳天然交错，
+ * 被 Drizzle 跳过的迁移由 src/lib/migrations/catch-up.ts 在启动时按 hash 补跑。因此：
+ * - 每个编号段内 `when` 必须严格递增（同一来源按生成顺序执行）；
+ * - 全部 `when` 必须唯一（补跑按 hash 或 `when` 识别已执行的迁移）。
  */
 function validateJournalMonotonicity(journalPath) {
   const content = fs.readFileSync(journalPath, "utf-8");
@@ -157,12 +162,13 @@ function validateJournalMonotonicity(journalPath) {
   }
 
   const issues = [];
-  let previousWhen = Number.NEGATIVE_INFINITY;
-  let previousTag = "";
+  const previousByNamespace = new Map();
+  const tagByWhen = new Map();
 
   for (const entry of journal.entries) {
     const tag = typeof entry?.tag === "string" ? entry.tag : "(unknown)";
     const when = entry?.when;
+    const namespace = typeof entry?.idx === "number" && entry.idx >= 10000 ? "fork" : "upstream";
     if (typeof when !== "number" || !Number.isFinite(when)) {
       issues.push({
         type: "JOURNAL",
@@ -173,17 +179,26 @@ function validateJournalMonotonicity(journalPath) {
       continue;
     }
 
-    if (when <= previousWhen) {
+    const previous = previousByNamespace.get(namespace);
+    if (previous && when <= previous.when) {
       issues.push({
         type: "JOURNAL",
         line: 0,
-        statement: `Non-monotonic journal 'when': ${tag}(${when}) <= ${previousTag}(${previousWhen})`,
-        suggestion: "Ensure journal entries' 'when' are strictly increasing in execution order.",
+        statement: `Non-monotonic journal 'when' (${namespace}): ${tag}(${when}) <= ${previous.tag}(${previous.when})`,
+        suggestion: "Ensure 'when' is strictly increasing within each idx range (< 10000, >= 10000).",
+      });
+    }
+    if (tagByWhen.has(when)) {
+      issues.push({
+        type: "JOURNAL",
+        line: 0,
+        statement: `Duplicate journal 'when': ${tag} and ${tagByWhen.get(when)} share ${when}`,
+        suggestion: "Give every journal entry a unique 'when'; migration catch-up identifies entries by it.",
       });
     }
 
-    previousWhen = when;
-    previousTag = tag;
+    previousByNamespace.set(namespace, { when, tag });
+    tagByWhen.set(when, tag);
   }
 
   return { fileName: path.basename(journalPath), issues };
@@ -296,7 +311,7 @@ function main() {
   // 获取所有 .sql 迁移文件
   const files = fs
     .readdirSync(MIGRATIONS_DIR)
-    .filter((file) => file.endsWith(".sql") && /^\d{4}_/.test(file))
+    .filter((file) => file.endsWith(".sql") && /^\d{4,}_/.test(file))
     .sort()
     .map((file) => path.join(MIGRATIONS_DIR, file));
 

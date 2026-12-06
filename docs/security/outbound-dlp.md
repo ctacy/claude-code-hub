@@ -813,7 +813,7 @@ REJECT  经典 ReDoS (a+)+$
 
 ### B.3 CLAUDE.md 中迁移编号描述过时
 
-CLAUDE.md 称 journal“末尾为 `idx=10005`，下一次生成 `10006`”。实际 `drizzle/meta/_journal.json` 末尾已是 `10006`（`10006_rainy_silverclaw`）。
+CLAUDE.md 称 journal“末尾为 `idx=10005`，下一次生成 `10006`”。实际 `drizzle/meta/_journal.json` 末尾已是 `10006`（`10006_rainy_silverclaw`）。已随 B.5 的修复一并更正。
 
 ### B.4 request-filters 与 error-rules 的正则仍只靠 `safe-regex` 把关
 
@@ -827,7 +827,14 @@ CLAUDE.md 称 journal“末尾为 `idx=10005`，下一次生成 `10006`”。实
 Non-monotonic journal 'when': 10000_request_io_log(1781156586164) <= 0124_system_settings_memory_admission(1790674741240)
 ```
 
-原因是 fork 迁移从 10000 起编号（见 CLAUDE.md 的迁移命名空间约定），在执行顺序上排在上游 0124 之后，但 `when` 时间戳更早，而校验脚本要求严格递增。在未改动任何迁移文件的分支上本地复现了同样的错误，因此它与具体 PR 无关。修复需要调整校验规则或 fork 迁移的 `when`，后者会影响已部署实例的迁移记录，需单独评估。
+原因是 fork 迁移从 10000 起编号（见 CLAUDE.md 的迁移命名空间约定），在执行顺序上排在上游 0124 之后，但 `when` 时间戳更早，而校验脚本要求严格递增。在未改动任何迁移文件的分支上本地复现了同样的错误，因此它与具体 PR 无关。
+
+**这不只是 CI 告警。** Drizzle 的 PG migrator 只在 `数据库中最大的 created_at < 迁移的 when` 时执行该迁移（`node_modules/drizzle-orm/pg-core/dialect.js:62`），不核对哪些迁移真正执行过；`src/lib/migrate.ts` 原有的修复逻辑只按 hash 校正已执行行的 `created_at`。因此，一旦某个 fork 迁移（例如增量 ② 的 10007）在生产上执行，之后同步进来、但生成时间更早的上游迁移会被静默跳过，相应的表或字段在运行时才报缺失。
+
+**处理（随增量 ② 前置的独立 PR）：**
+- `src/lib/migrations/catch-up.ts`：启动迁移时，先按 hash（hash 不同时以 `when` 兜底，覆盖已执行后又被修改过的迁移）找出未执行、且 Drizzle 会跳过的条目；若有，则在一个事务内按 journal 顺序执行全部未执行条目并写入记录，之后 Drizzle 不会再执行任何东西。没有这类条目时不做任何事，行为与原先完全一致。
+- `scripts/validate-migrations.mjs`：时间戳改为在两个编号段内分别要求严格递增，并要求全部 `when` 唯一（补跑以 `when` 兜底识别）。顺带修正文件过滤 `^\d{4}_` 漏检 5 位编号 fork 迁移的问题；`10006_rainy_silverclaw.sql` 的 `CREATE TABLE/INDEX` 未加 `IF NOT EXISTS`，因已在生产执行、修改会改变 hash，列入豁免。
+- 集成测试 `tests/integration/migration-catch-up-postgres.test.ts` 在真实 PostgreSQL 与 Drizzle 上复现“被跳过”并验证补跑、幂等与回滚。
 
 ---
 
