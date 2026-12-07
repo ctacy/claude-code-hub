@@ -7,7 +7,6 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { getEnvConfig } from "@/lib/config/env.schema";
 import { logger } from "@/lib/logger";
-import { catchUpSkippedMigrations } from "@/lib/migrations/catch-up";
 import {
   type MigrationIndexPreflightExecutor,
   runSessionReplayIndexPreflight,
@@ -234,21 +233,7 @@ export async function runMigrations() {
     await runSessionReplayMigrationPlan({
       baseTablesReady: await sessionReplayBaseTablesExist(migrationClient),
       latestMigrationCreatedAt: await getLatestDrizzleMigrationCreatedAt(migrationClient),
-      migrate: async () => {
-        // Drizzle skips entries older than the newest applied one (upstream migrations synced
-        // after a newer fork migration); apply those first. See src/lib/migrations/catch-up.ts.
-        await catchUpSkippedMigrations({
-          client: migrationClient,
-          migrationsFolder,
-          onBeforeApply: (plan) => {
-            logger.warn("Applying migrations that Drizzle would skip", {
-              skipped: plan.skipped.map((migration) => migration.tag),
-              applying: plan.apply.map((migration) => migration.tag),
-            });
-          },
-        });
-        await migrate(db, { migrationsFolder });
-      },
+      migrate: () => migrate(db, { migrationsFolder }),
       runIndexPreflight: (options) =>
         runSessionReplayIndexPreflight(indexExecutor, SESSION_REPLAY_INDEX_SPECS, {
           ...options,
