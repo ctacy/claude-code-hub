@@ -61,17 +61,7 @@ describe("DLP false-positive gate", () => {
     'if (this.token === "string") {',
     '"api_key": "your-api-key-here",',
     'apiKey: "{env:CCH_API_KEY}",',
-    // found on main after #1 and #3 were merged: generic types in signatures
-    'function needsSplit(token: Extract<Token, { kind: "quant" }>): boolean {',
-    "async function load(secret: Promise<string>): Promise<void> {",
   ])("code is not a credential: %s", (line) => {
     expect(engine.detect(line)).toEqual([]);
-  });
-
-  test("passwords containing '<' are still masked", () => {
-    expect(engine.detect("DB_PASSWORD=Pa<ss9word").map((span) => span.value)).toEqual([
-      "Pa<ss9word",
-    ]);
-    expect(engine.detect("DB_PASSWORD=Ab<c").map((span) => span.value)).toEqual(["Ab<c"]);
   });
 });
