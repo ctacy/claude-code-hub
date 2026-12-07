@@ -55,29 +55,6 @@ export async function getAllSensitiveWords(): Promise<SensitiveWord[]> {
 }
 
 /**
- * 按 ID 获取单个敏感词（用于更新前校验生效值）
- */
-export async function getSensitiveWordById(id: number): Promise<SensitiveWord | null> {
-  const result = await db.query.sensitiveWords.findFirst({
-    where: eq(sensitiveWords.id, id),
-  });
-
-  if (!result) {
-    return null;
-  }
-
-  return {
-    id: result.id,
-    word: result.word,
-    matchType: result.matchType,
-    description: result.description,
-    isEnabled: result.isEnabled,
-    createdAt: result.createdAt ?? new Date(),
-    updatedAt: result.updatedAt ?? new Date(),
-  };
-}
-
-/**
  * 创建敏感词
  */
 export async function createSensitiveWord(data: {

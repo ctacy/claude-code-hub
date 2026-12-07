@@ -100,9 +100,5 @@
   "EXPIRES_AT_TOO_FAR": "有効期限は10年を超えることはできません",
   "CANNOT_DISABLE_SELF": "自分のアカウントを無効にすることはできません",
   "NO_DEFAULT_GROUP_PERMISSION": "defaultグループを使用する権限がありません。defaultグループのキーを持っていません",
-  "NO_GROUP_PERMISSION": "以下のグループを使用する権限がありません: {groups}",
-
-  "SENSITIVE_WORD_REGEX_INVALID": "正規表現の構文が無効です",
-  "SENSITIVE_WORD_REGEX_UNSUPPORTED": "正規表現を安全に実行できません：後方参照や先読みは *、+、? や区間繰り返しなどの範囲量指定子と併用できず、繰り返し回数は 100 以下である必要があります",
-  "SENSITIVE_WORD_REGEX_ENGINE_UNAVAILABLE": "実行環境が線形時間の正規表現エンジンをサポートしていないため、範囲量指定子を含む正規表現は利用できません"
+  "NO_GROUP_PERMISSION": "以下のグループを使用する権限がありません: {groups}"
 }

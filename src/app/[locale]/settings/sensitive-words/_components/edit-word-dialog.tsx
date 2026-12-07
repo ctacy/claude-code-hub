@@ -33,7 +33,6 @@ interface EditWordDialogProps {
 
 export function EditWordDialog({ word, open, onOpenChange }: EditWordDialogProps) {
   const t = useTranslations("settings");
-  const tErrors = useTranslations("errors");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [wordText, setWordText] = useState("");
   const [matchType, setMatchType] = useState<string>("");
@@ -69,11 +68,7 @@ export function EditWordDialog({ word, open, onOpenChange }: EditWordDialogProps
         toast.success(t("sensitiveWords.editSuccess"));
         onOpenChange(false);
       } else {
-        toast.error(
-          result.errorCode && tErrors.has(result.errorCode)
-            ? tErrors(result.errorCode, result.errorParams)
-            : result.error
-        );
+        toast.error(result.error);
       }
     } catch {
       toast.error(t("sensitiveWords.editFailed"));
