@@ -101,9 +101,5 @@
   "KEY_LIMIT_TOTAL_EXCEEDS_USER_LIMIT": "Key total limit ({keyLimit}) cannot exceed user limit ({userLimit})",
   "KEY_LIMIT_CONCURRENT_EXCEEDS_USER_LIMIT": "Key concurrent session limit ({keyLimit}) cannot exceed user limit ({userLimit})",
   "NO_DEFAULT_GROUP_PERMISSION": "No permission to use default group. You don't have a Key with default group",
-  "NO_GROUP_PERMISSION": "No permission to use the following groups: {groups}",
-
-  "SENSITIVE_WORD_REGEX_INVALID": "Invalid regular expression syntax",
-  "SENSITIVE_WORD_REGEX_UNSUPPORTED": "The regular expression cannot run safely: backreferences and lookahead cannot be combined with range quantifiers such as *, +, ? or interval repetition, and repetition counts cannot exceed 100",
-  "SENSITIVE_WORD_REGEX_ENGINE_UNAVAILABLE": "The runtime does not support the linear-time regex engine, so regexes with range quantifiers are unavailable"
+  "NO_GROUP_PERMISSION": "No permission to use the following groups: {groups}"
 }

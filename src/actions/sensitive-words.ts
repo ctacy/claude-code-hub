@@ -5,45 +5,8 @@ import { emitActionAudit } from "@/lib/audit/emit";
 import { getSession } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import { sensitiveWordDetector } from "@/lib/sensitive-word-detector";
-import {
-  compileSensitiveWordRegex,
-  type SensitiveWordRegexRejection,
-} from "@/lib/sensitive-word-regex";
 import * as repo from "@/repository/sensitive-words";
-import type { ActionResult, ErrorResult } from "./types";
-
-const MATCH_TYPES = ["contains", "exact", "regex"];
-
-// errorCode 由 REST 层透传，并在 api-client 中映射为 errors 命名空间的翻译 key
-const REGEX_REJECTION_ERRORS: Record<
-  SensitiveWordRegexRejection,
-  { error: string; errorCode: string }
-> = {
-  invalid_syntax: {
-    error: "无效的正则表达式",
-    errorCode: "sensitive_word.regex_invalid",
-  },
-  unsupported_syntax: {
-    error:
-      "正则表达式无法安全执行：反向引用、前瞻断言不能与 *、+、? 或区间重复等范围量词同时使用，且重复次数不能超过 100",
-    errorCode: "sensitive_word.regex_unsupported",
-  },
-  engine_unavailable: {
-    error: "当前运行环境不支持线性时间正则引擎，无法使用含范围量词的正则",
-    errorCode: "sensitive_word.regex_engine_unavailable",
-  },
-};
-
-/**
- * 校验正则敏感词：必须能被安全编译（与检测器运行时使用同一编译路径）
- */
-function validateRegexWord(word: string): ErrorResult | null {
-  const compiled = compileSensitiveWordRegex(word);
-  if (compiled.ok) {
-    return null;
-  }
-  return { ok: false, ...REGEX_REJECTION_ERRORS[compiled.reason] };
-}
+import type { ActionResult } from "./types";
 
 /**
  * 获取所有敏感词列表
@@ -89,7 +52,7 @@ export async function createSensitiveWordAction(data: {
     }
 
     // 验证匹配类型
-    if (!MATCH_TYPES.includes(data.matchType)) {
+    if (!["contains", "exact", "regex"].includes(data.matchType)) {
       return {
         ok: false,
         error: "无效的匹配类型",
@@ -98,9 +61,13 @@ export async function createSensitiveWordAction(data: {
 
     // 验证正则表达式（如果是 regex 类型）
     if (data.matchType === "regex") {
-      const regexError = validateRegexWord(data.word);
-      if (regexError) {
-        return regexError;
+      try {
+        new RegExp(data.word);
+      } catch {
+        return {
+          ok: false,
+          error: "无效的正则表达式",
+        };
       }
     }
 
@@ -172,46 +139,15 @@ export async function updateSensitiveWordAction(
       };
     }
 
-    if (updates.matchType !== undefined && !MATCH_TYPES.includes(updates.matchType)) {
-      return {
-        ok: false,
-        error: "无效的匹配类型",
-      };
-    }
-
-    if (updates.word !== undefined && updates.word.trim().length === 0) {
-      return {
-        ok: false,
-        error: "敏感词不能为空",
-      };
-    }
-
-    // 按更新后的生效值校验正则：只改 word、只把类型改成 regex、或重新启用旧规则，
-    // 都可能产生一条新的正则规则，缺省字段从现有记录补齐。
-    if (
-      updates.word !== undefined ||
-      updates.matchType !== undefined ||
-      updates.isEnabled === true
-    ) {
-      let effectiveWord = updates.word;
-      let effectiveMatchType = updates.matchType;
-      if (effectiveWord === undefined || effectiveMatchType === undefined) {
-        const existing = await repo.getSensitiveWordById(id);
-        if (!existing) {
-          return {
-            ok: false,
-            error: "敏感词不存在",
-          };
-        }
-        effectiveWord ??= existing.word;
-        effectiveMatchType ??= existing.matchType;
-      }
-
-      if (effectiveMatchType === "regex") {
-        const regexError = validateRegexWord(effectiveWord);
-        if (regexError) {
-          return regexError;
-        }
+    // 验证正则表达式（如果更新了 word 且类型是 regex）
+    if (updates.word && updates.matchType === "regex") {
+      try {
+        new RegExp(updates.word);
+      } catch {
+        return {
+          ok: false,
+          error: "无效的正则表达式",
+        };
       }
     }
 

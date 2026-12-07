@@ -52,9 +52,6 @@ const API_ERROR_MESSAGE_KEYS: Record<string, string> = {
   "user.action_failed": "OPERATION_FAILED",
   "session.not_found": "NOT_FOUND",
   "session.action_failed": "OPERATION_FAILED",
-  "sensitive_word.regex_invalid": "SENSITIVE_WORD_REGEX_INVALID",
-  "sensitive_word.regex_unsupported": "SENSITIVE_WORD_REGEX_UNSUPPORTED",
-  "sensitive_word.regex_engine_unavailable": "SENSITIVE_WORD_REGEX_ENGINE_UNAVAILABLE",
 };
 
 export function getApiErrorMessageKey(error: ApiError): string {

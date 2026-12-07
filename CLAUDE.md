@@ -81,8 +81,7 @@ To avoid migration sequence collisions between upstream and this fork, migration
 **Rules:**
 
 - **Never manually create migration files.** Always use `bun run db:generate` — Drizzle auto-increments from the last entry in `drizzle/meta/_journal.json`.
-- Because the journal already ends at `idx=10006`, the next `bun run db:generate` will produce `idx=10007` automatically.
-- Timestamps (`when`) interleave between the two ranges: an upstream migration synced later can be older than an already-applied fork migration, and Drizzle's migrator alone would skip it silently. `src/lib/migrations/catch-up.ts` applies such entries at startup (identified by hash, falling back to `when`). `bun run validate:migrations` therefore requires `when` to be strictly increasing within each range and unique across the journal.
+- Because the journal already ends at `idx=10005`, the next `bun run db:generate` will produce `idx=10006` automatically.
 - When syncing upstream: new upstream migrations (e.g., `109`, `110`) are inserted into the journal **between** the last upstream entry and `10000`. They execute before fork migrations, which is the correct order (upstream schema first, fork features on top).
 - Fork-local migrations must **never** use idx below `10000`.
 

@@ -9,7 +9,6 @@
  */
 
 import { logger } from "@/lib/logger";
-import { compileSensitiveWordRegex } from "@/lib/sensitive-word-regex";
 import { getActiveSensitiveWords } from "@/repository/sensitive-words";
 
 export interface DetectionResult {
@@ -22,16 +21,12 @@ export interface DetectionResult {
 interface RegexPattern {
   pattern: RegExp;
   word: string;
-  // 线性引擎编译的正则需匹配小写文本（以此模拟忽略大小写）
-  matchLowercase: boolean;
 }
 
 class SensitiveWordCache {
   private contains: string[] = [];
   private exact: Set<string> = new Set();
   private regex: RegexPattern[] = [];
-  // Regex rules skipped at load because they cannot be run safely.
-  private rejectedRegexCount = 0;
   private lastReloadTime: number = 0;
   private isLoading: boolean = false;
   private activeReloadPromise: Promise<void> | null = null;
@@ -111,7 +106,6 @@ class SensitiveWordCache {
           const nextContains: string[] = [];
           const nextExact = new Set<string>();
           const nextRegex: RegexPattern[] = [];
-          let nextRejectedRegexCount = 0;
 
           // 先构建完整的新快照，再同步替换，避免加载期间暴露部分规则。
           for (const word of words) {
@@ -126,27 +120,14 @@ class SensitiveWordCache {
                 nextExact.add(lowerWord);
                 break;
 
-              case "regex": {
-                // A super-linear backtracking regex here stalls the event loop for every
-                // client. Rows that cannot be compiled safely (invalid syntax, or shapes
-                // neither engine path can run safely) are skipped rather than run unsafely.
-                const compiled = compileSensitiveWordRegex(word.word);
-                if (compiled.ok) {
-                  nextRegex.push({
-                    pattern: compiled.regex,
-                    word: word.word,
-                    matchLowercase: compiled.matchLowercase,
-                  });
-                } else {
-                  nextRejectedRegexCount++;
-                  logger.error("[SensitiveWordCache] Skipped regex sensitive word", {
-                    id: word.id,
-                    pattern: word.word,
-                    reason: compiled.reason,
-                  });
+              case "regex":
+                try {
+                  const pattern = new RegExp(word.word, "i");
+                  nextRegex.push({ pattern, word: word.word });
+                } catch (error) {
+                  logger.error(`[SensitiveWordCache] Invalid regex pattern: ${word.word}`, error);
                 }
                 break;
-              }
 
               default:
                 logger.warn(`[SensitiveWordCache] Unknown match type: ${word.matchType}`);
@@ -156,13 +137,11 @@ class SensitiveWordCache {
           this.contains = nextContains;
           this.exact = nextExact;
           this.regex = nextRegex;
-          this.rejectedRegexCount = nextRejectedRegexCount;
           this.lastReloadTime = Date.now();
 
           logger.info(
             `[SensitiveWordCache] Loaded ${words.length} sensitive words: ` +
-              `contains=${this.contains.length}, exact=${this.exact.size}, regex=${this.regex.length}, ` +
-              `rejectedRegex=${this.rejectedRegexCount}`
+              `contains=${this.contains.length}, exact=${this.exact.size}, regex=${this.regex.length}`
           );
         } catch (error) {
           logger.error("[SensitiveWordCache] Failed to reload sensitive words:", error);
@@ -219,20 +198,15 @@ class SensitiveWordCache {
       };
     }
 
-    // 3. 正则匹配（安全形态走回溯引擎；其余走线性引擎并匹配小写文本以模拟忽略大小写）
-    for (const { pattern, word, matchLowercase } of this.regex) {
-      const match = pattern.exec(matchLowercase ? lowerText : text);
+    // 3. 正则匹配（最慢，但最灵活）
+    for (const { pattern, word } of this.regex) {
+      const match = pattern.exec(text);
       if (match) {
-        // 小写化未改变长度时按下标回取原文，保留原始大小写
-        const matchedText =
-          !matchLowercase || lowerText.length === text.length
-            ? text.slice(match.index, match.index + match[0].length)
-            : match[0];
         return {
           matched: true,
           word,
           matchType: "regex",
-          matchedText,
+          matchedText: match[0],
         };
       }
     }
@@ -267,7 +241,6 @@ class SensitiveWordCache {
       containsCount: this.contains.length,
       exactCount: this.exact.size,
       regexCount: this.regex.length,
-      rejectedRegexCount: this.rejectedRegexCount,
       totalCount: this.contains.length + this.exact.size + this.regex.length,
       lastReloadTime: this.lastReloadTime,
       isLoading: this.isLoading,

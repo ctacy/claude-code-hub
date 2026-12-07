@@ -1,20 +1,14 @@
-import { createTranslator } from "next-intl";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   ApiError,
   getApiErrorMessageKey,
   getApiErrorMessageParams,
 } from "@/lib/api-client/v1/errors";
 import enDashboard from "../../../messages/en/dashboard.json";
-import enErrors from "../../../messages/en/errors.json";
 import jaDashboard from "../../../messages/ja/dashboard.json";
-import jaErrors from "../../../messages/ja/errors.json";
 import ruDashboard from "../../../messages/ru/dashboard.json";
-import ruErrors from "../../../messages/ru/errors.json";
 import zhCNDashboard from "../../../messages/zh-CN/dashboard.json";
-import zhCNErrors from "../../../messages/zh-CN/errors.json";
 import zhTWDashboard from "../../../messages/zh-TW/dashboard.json";
-import zhTWErrors from "../../../messages/zh-TW/errors.json";
 
 describe("v1 API error i18n mapping", () => {
   test("maps problem error codes to existing translation keys instead of raw details", () => {
@@ -118,35 +112,6 @@ describe("v1 API error i18n mapping", () => {
         new ApiError({ status: 400, errorCode: "session.action_failed", detail: "Bad request" })
       )
     ).toBe("OPERATION_FAILED");
-  });
-
-  test("maps sensitive word regex rejections to translations defined in every locale", () => {
-    const expected = {
-      "sensitive_word.regex_invalid": "SENSITIVE_WORD_REGEX_INVALID",
-      "sensitive_word.regex_unsupported": "SENSITIVE_WORD_REGEX_UNSUPPORTED",
-      "sensitive_word.regex_engine_unavailable": "SENSITIVE_WORD_REGEX_ENGINE_UNAVAILABLE",
-    };
-
-    const locales = {
-      en: enErrors,
-      "zh-CN": zhCNErrors,
-      "zh-TW": zhTWErrors,
-      ja: jaErrors,
-      ru: ruErrors,
-    };
-    for (const [errorCode, key] of Object.entries(expected)) {
-      expect(
-        getApiErrorMessageKey(new ApiError({ status: 400, errorCode, detail: "Bad Request" }))
-      ).toBe(key);
-      for (const [locale, errors] of Object.entries(locales)) {
-        // Render through next-intl so ICU syntax mistakes (e.g. stray braces) fail here.
-        const onError = vi.fn();
-        const t = createTranslator({ locale, messages: { errors }, namespace: "errors", onError });
-        const rendered = t(key as never);
-        expect(onError).not.toHaveBeenCalled();
-        expect(rendered).toBe((errors as Record<string, string>)[key]);
-      }
-    }
   });
 
   test("defines Session detail identity and error labels in every locale", () => {
