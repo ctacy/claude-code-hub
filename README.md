@@ -40,7 +40,7 @@ CC Hub 通过 Next.js 16 + Hono + PostgreSQL + Redis 组合，实现 Claude/Open
 ### 环境要求
 
 - Docker 与 Docker Compose（推荐使用最新版本）
-- 可选（本地开发）：Node.js 22.23.4+ / 24.22.1+ / 26.12.1+（入站请求体解压依赖原生 `node:zlib`，这些版本包含 Brotli 解码越界写入漏洞 CVE-2026-111497 的修复），Bun ≥ 1.4.3
+- 可选（本地开发）：Node.js 22.23.4+ / 24.22.1+ / 26.15.1+（入站请求体解压依赖原生 `node:zlib`，这些版本包含 Brotli 解码越界写入漏洞 CVE-2026-111497 的修复；26.x 线还需包含 JSON 解析器内存破坏漏洞 CVE-2026-143945 的修复），Bun ≥ 1.4.3
 - 可选（手动部署 `bun run start`）：Go ≥ 1.27.5，用于构建 `cch-gateway`；没有 Go 或在原生 Windows 上可改用 `bun run start:node`
 
 ### 🚀 一键部署脚本（✨ 推荐方式，全自动安装）
